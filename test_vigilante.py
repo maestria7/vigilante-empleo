@@ -36,6 +36,45 @@ class Reparto(unittest.TestCase):
         self.assertEqual((len(a), sum(1 for o in a if o["agregador"])), (10, 0))
 
 
+class ClasificarPorElPuesto(unittest.TestCase):
+    def test_el_nombre_de_la_empresa_no_cambia_la_especialidad_ni_la_provincia(self):
+        o = {"titulo": "Maestro/a inglés y lengua — JC Madrid Deporte y Cultura S.L.", "puesto": "Maestro/a inglés y lengua", "url": "https://x.es/1", "origen": "Talent.com · Madrid"}
+        V.enriquecer(o, {"ccaa": "MAD", "prov": "Madrid", "agregador": True})
+        self.assertNotIn("Educación Física", V.mensaje_publico(o, C.temas(V.puesto(o))))
+        self.assertNotIn("Educación Física", V.datos_para_web({**o, "id": "1"})["especialidades"])
+        o = {"titulo": "Profesor de Música — Fundación Colegio de Vitoria", "puesto": "Profesor de Música"}
+        V.enriquecer(o, {"ccaa": "VAL", "prov": "Valencia"})
+        self.assertEqual((o["ccaa"], o["prov"]), ("VAL", "Valencia"))
+
+    def test_talent_separa_el_puesto_de_la_empresa(self):
+        h = '<div data-new-id="7"><h2 class="x">Profesor de Inglés</h2><span class="JobCard_company__a">Colegio Sol</span></div>'
+        with mock.patch.object(F, "get", return_value=h):
+            o = F.talent("profesor", "Madrid")[0]
+        self.assertEqual((o["titulo"], o["puesto"], o["empresa"]), ("Profesor de Inglés — Colegio Sol", "Profesor de Inglés", "Colegio Sol"))
+
+    def test_ofertas_que_no_son_de_ensenanza_quedan_fuera(self):
+        for t in ("Farmacéutico/a Adjunto/a — Colegio Oficial de Farmacéuticos de Cádiz", "Limpiador/a colegio — domestiko.com",
+                  "Óptico-Optometrista — Colegio Profesional de Ópticos de Aragón", "Especialista en Orientación Profesional — Colegio de Politologos de Madrid",
+                  "Planificador Maestro de Producción — Airbus", "Profesor/a de autoescuela — Veteris Jobs", "Profesor de Guitarra — Apprentus Ltd",
+                  "Profesor/a de Educación Infantil – 30K – 60K – Irlanda — Thedoortalent"):
+            self.assertFalse(V.es_valida_agregador({"titulo": t}), t)
+
+    def test_las_ofertas_docentes_siguen_entrando(self):
+        for t in ("Profesor de Física y Química — Colegio Árula Oficial", "Maestro/a de Primaria — Colegio Alemán", "Profesor de Alemán ESO — Colegio San José",
+                  "Sustitución logopeda en colegio — domestiko.com", "Psicólogo – Departamento de Orientación | Colegio CEU San Pablo Sevilla",
+                  "Docente FP de Química — Quimeltia"):
+            self.assertTrue(V.es_valida_agregador({"titulo": t}), t)
+
+    def test_ciclos_formativos_en_plural_es_fp(self):
+        t = "Profesor de inglés para ciclos formativos"
+        self.assertEqual(V.etapas_de(t, C.temas(t)), ["FP"])
+        self.assertIn("fp:general", V.areas_de(t))
+
+    def test_numeros_romanos_y_localidades(self):
+        self.assertEqual(F._titulo_normal("Fundación Fernando Iii"), "Fundación Fernando III")
+        self.assertEqual(C.comunidad_y_provincia("PROFESOR/A INGLÉS LANGREO")[0], "AST")
+
+
 class Jobsora(unittest.TestCase):
     HTML = '''<article class="x" data-href="https://es.jobsora.com/oferta-111?source=1" data-target="_blank"><h2 class="c-job-item__title"><a href="#">Educador/A Físico Zambrana</a></h2>
     <div class="c-job-item__info-item">Macrosad</div><div class="c-job-item__info-item">Álava</div><p class="c-job-item__description u-text">Profesional en Educación Física para servicios de mayores</p></article>

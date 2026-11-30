@@ -75,7 +75,8 @@ _MINUSCULAS = {"de", "del", "la", "las", "el", "los", "en", "y", "o", "a", "para
 def _titulo_normal(t):
     """Jobsora escribe los títulos con cada palabra en mayúscula («Profesor De Educación Física», «Educador/A»): se devuelve a su forma normal."""
     palabras = [w.lower() if i and w.lower() in _MINUSCULAS else w for i, w in enumerate(t.split())]
-    return re.sub(r"/A\b", "/a", " ".join(palabras))
+    t = re.sub(r"\b(Ii|Iii|Iv|Vi|Vii|Viii|Xii|Xiii)\b", lambda m: m.group(1).upper(), " ".join(palabras))
+    return re.sub(r"/A\b", "/a", t)
 
 
 def jobsora(consulta, lugar):
@@ -224,7 +225,9 @@ def talent(consulta, lugar):
         emp = re.sub(r"<[^>]+>", "", m.group(3) or "").strip()
         link = "https://es.talent.com/view?id=" + m.group(1)
         if t:
-            out.append({"id": link, "titulo": t + (f" — {emp}" if emp else ""), "url": link, "origen": f"Talent.com · {lugar}"})
+            # «titulo» (lo que se muestra) lleva la empresa; para clasificar y situar se usa solo «puesto»
+            out.append({"id": link, "titulo": t + (f" — {emp}" if emp else ""), "url": link, "origen": f"Talent.com · {lugar}",
+                        "puesto": t, "empresa": emp})
     return out
 
 

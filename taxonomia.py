@@ -34,7 +34,7 @@ TAXONOMIA = [
 _INF = r"infantil|preschool|\b0-3\b|primer ciclo"
 _PRI = r"primaria|maestr"
 _SEC = r"secundaria|\beso\b|bachiller"
-_FP = r"\bfp\b|formacion profesional|ciclo formativo|cfgm|cfgs"
+_FP = r"\bfp\b|formacion profesional|ciclos? formativos?|cfgm|cfgs"
 # asignaturas que existen en primaria y secundaria
 _COMUNES = {
     "ef": r"educacion fisica|ed\.? ?fisica|\bef\b|actividad fisica",

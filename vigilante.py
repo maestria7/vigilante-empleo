@@ -12,7 +12,7 @@ from pathlib import Path
 import calidad
 import fuentes as F
 import horario
-from clasificar import COMUNIDADES, TEMAS_GRUPO, comunidad_y_provincia, es_docente, hashtags, no_docente_agregador, tag_tema, temas, EXCLUIR, _n
+from clasificar import COMUNIDADES, TEMAS_GRUPO, comunidad_y_provincia, es_docente, fuera_de_espana, hashtags, no_docente_agregador, tag_tema, temas, EXCLUIR, _n
 from provincias import JOBSORA_LUGAR, PROVINCIAS
 from taxonomia import areas as areas_de
 
@@ -63,10 +63,15 @@ def construir_fuentes(grupo):
     return fs
 
 
+def puesto(o):
+    """Texto con el que se clasifica: el puesto, sin el nombre de la empresa (que metía «Deporte» como Educación Física o la provincia equivocada)."""
+    return o.get("puesto") or o["titulo"]
+
+
 def enriquecer(o, meta):
     o.update({k: v for k, v in meta.items() if k in ("ccaa", "prov", "agregador", "solo_privado", "grupo", "completa")})
     # si la fuente no dice dónde es, lo deduzco del texto
-    cod, prov = comunidad_y_provincia(f"{o['titulo']} {o.get('lugar', '')}")
+    cod, prov = comunidad_y_provincia(f"{puesto(o)} {o.get('lugar', '')}")
     if prov:  # el texto da una provincia concreta: manda sobre la de la búsqueda
         o["ccaa"], o["prov"] = cod, prov
     elif cod and not o.get("ccaa"):
@@ -156,11 +161,11 @@ def es_vieja(o, dias=None):
 
 def datos_para_web(o):
     """Lo que la web necesita para repartir y mostrar la oferta con el mismo formato que el grupo."""
-    ts = temas(o["titulo"])
-    jornada, contrato = jornada_y_contrato(o["titulo"])
+    ts = temas(puesto(o))
+    jornada, contrato = jornada_y_contrato(puesto(o))
     return {"id": o["id"], "titulo": o["titulo"][:400], "url": o["url"], "ccaa": o.get("ccaa"), "prov": o.get("prov"),
-            "areas": areas_de(o["titulo"]), "origen": o["origen"][:80], "pub": o.get("pub"),
-            "etapas": [ETAPAS[k] for k in etapas_de(o["titulo"], ts)],
+            "areas": areas_de(puesto(o)), "origen": o["origen"][:80], "pub": o.get("pub"),
+            "etapas": [ETAPAS[k] for k in etapas_de(puesto(o), ts)],
             "especialidades": [t for t in ts if t not in ETAPAS and t != "Otros"],
             "jornada": jornada, "contrato": contrato}
 
@@ -240,7 +245,7 @@ def etapas_de(titulo, tema_lista):
     t = _n(titulo[:150])
     reglas = (("Infantil", r"infantil|0-3|primer ciclo|preschool"), ("Primaria", r"primaria"),
               ("Secundaria", r"secundaria|\beso\b|bachiller"),
-              ("FP", r"\bfp\b|formacion profesional|ciclo formativo|cfgm|cfgs"))
+              ("FP", r"\bfp\b|formacion profesional|ciclos? formativos?|cfgm|cfgs"))
     out = [k for k, rx in reglas if re.search(rx, t)]
     if not out:  # sin etapa explícita: la que sugiere la clasificación (p. ej. matemáticas → Secundaria)
         out = [k for k, _ in reglas if k in tema_lista]
@@ -278,13 +283,13 @@ def mensaje_publico(o, tema_lista):
         if x and x not in partes:
             partes.append(x)
     lugar = " · ".join(partes) or "Sin zona"
-    etapas_k = etapas_de(o["titulo"], tema_lista)
+    etapas_k = etapas_de(puesto(o), tema_lista)
     etiquetas = " ".join(dict.fromkeys(hashtags(o.get("ccaa"), o.get("prov")) + [tag_tema(t) for t in tema_lista if t not in ETAPAS]
                                        + [tag_tema(k) for k in etapas_k]))
     titulo = o["titulo"] if len(o["titulo"]) <= 110 else o["titulo"][:107].rsplit(" ", 1)[0] + "…"
     etapas = [ETAPAS[k] for k in etapas_k]
     especialidades = [t for t in tema_lista if t not in ETAPAS and t != "Otros"]
-    jornada, contrato = jornada_y_contrato(o["titulo"])
+    jornada, contrato = jornada_y_contrato(puesto(o))
     pub = fecha_es(o.get("pub")) if o.get("pub") else None
     hoy = datetime.date.today().strftime("%d/%m/%Y")
     lineas = ["🎯 Nueva oportunidad · Radar Docente", "", f"🏫 {titulo}", "", f"📍 Ubicación: {lugar}"]
@@ -385,7 +390,8 @@ def cargar(f):
 
 def es_valida_agregador(o):
     """Una oferta de un agregador solo pasa si parece docencia de centro: título docente y sin cuidado de mayores, clases particulares, etc."""
-    return es_docente(o["titulo"]) and not no_docente_agregador(o["titulo"], o.get("empresa", ""), o.get("desc", ""))
+    return (es_docente(o["titulo"]) and not no_docente_agregador(o["titulo"], o.get("empresa", ""), o.get("desc", ""))
+            and not fuera_de_espana(o["titulo"]))
 
 
 def repartir(nuevas, max_pasada, max_agregador, max_diferidas):
@@ -476,9 +482,9 @@ def main():
     log = cargar_log()
     if grupo_id and hilos:
         for o in a_publicar:
-            ts = temas(o["titulo"])
+            ts = temas(puesto(o))
             texto = mensaje_publico(o, ts)
-            destinos = temas_destino(o["titulo"], ts)
+            destinos = temas_destino(puesto(o), ts)
             msgs = []
             for t in destinos:
                 hilo = hilos.get(t) or hilos.get("Otras ofertas")
