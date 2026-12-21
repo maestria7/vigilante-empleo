@@ -103,6 +103,9 @@ def teclado_oferta(url, mensaje=""):
     return json.dumps({"inline_keyboard": filas})
 
 
+PAUSA_REINTENTO = 3  # segundos entre reintentos por fallo de red (se multiplica por el nº de intento)
+
+
 def telegram(chat, texto, hilo=None, boton=None):
     tok = os.environ.get("TELEGRAM_TOKEN")
     if not tok or not chat:
@@ -125,7 +128,10 @@ def telegram(chat, texto, hilo=None, boton=None):
                 continue
             print("Telegram error", e.code, cuerpo[:200], file=sys.stderr)
             return False
-    return False
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as e:  # red caída, conexión reiniciada, tiempo agotado o respuesta rota: transitorio
+            print(f"Telegram: fallo de red (intento {intento + 1}/4): {type(e).__name__}: {e}", file=sys.stderr)
+            time.sleep(PAUSA_REINTENTO * (intento + 1))
+    return None  # no se pudo enviar por la red: quien llama puede reintentarlo en la siguiente pasada
 
 
 def editar(chat, mid, texto, boton=None):
@@ -140,6 +146,9 @@ def editar(chat, mid, texto, boton=None):
         return True
     except urllib.error.HTTPError as e:
         print("Telegram edit error", e.code, e.read().decode("utf8", "ignore")[:150], file=sys.stderr)
+        return False
+    except (urllib.error.URLError, OSError) as e:  # un fallo de red al editar un mensaje no debe tumbar la pasada
+        print(f"Telegram edit: fallo de red: {type(e).__name__}: {e}", file=sys.stderr)
         return False
 
 
@@ -479,9 +488,11 @@ def main():
         if diferidas or descartadas:
             print(f"[reparto] {len(nuevas_grupo)} nuevas: {len(a_publicar)} ahora, {len(diferidas)} para próximas pasadas, {len(descartadas)} descartadas (exceso)")
     enviadas = 0
+    ids_sin_enviar = set()
     log = cargar_log()
     if grupo_id and hilos:
         for o in a_publicar:
+            fallo_red = False
             ts = temas(puesto(o))
             texto = mensaje_publico(o, ts)
             destinos = temas_destino(puesto(o), ts)
@@ -492,7 +503,11 @@ def main():
                 if mid:
                     enviadas += 1
                     msgs.append([hilo, mid])
+                elif mid is None:
+                    fallo_red = True
                 time.sleep(3.2)
+            if fallo_red and not msgs:
+                ids_sin_enviar.add(o["id"])  # fallo de red sin enviar nada: no se da por vista, se reintenta en la próxima pasada
             if msgs:
                 log[o["id"]] = {"t": o["titulo"], "u": o["url"], "c": o.get("ccaa"), "tm": destinos, "ts": int(time.time()),
                                 "f": o.get("completa"), "aus": 0, "x": texto, "m": msgs, "estado": ""}
@@ -507,7 +522,7 @@ def main():
             calidad.registrar(grupo, calidad.estadisticas(leidas_crudas, ofertas, v_pub, {o["id"] for o in candidatas}, {o["id"] for o in a_publicar}))
         except Exception as e:  # el informe nunca debe romper el vigilante
             print("FALLO anotando la calidad:", e, file=sys.stderr)
-    v_pub |= {o["id"] for o in ofertas if o["id"] not in ids_diferidas}  # las diferidas siguen sin ver: saldrán en las próximas pasadas
+    v_pub |= {o["id"] for o in ofertas if o["id"] not in ids_diferidas and o["id"] not in ids_sin_enviar}  # las diferidas y las que fallaron por la red siguen sin ver: saldrán en las próximas pasadas
     VISTOS_PUB.write_text(json.dumps(sorted(v_pub)))
 
     if grupo in ("ligeras", "todas"):

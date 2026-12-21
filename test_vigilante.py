@@ -75,6 +75,47 @@ class ClasificarPorElPuesto(unittest.TestCase):
         self.assertEqual(C.comunidad_y_provincia("PROFESOR/A INGLÉS LANGREO")[0], "AST")
 
 
+class TelegramRedCaida(unittest.TestCase):
+    """Un «Connection reset by peer» (21-dic-2026) tumbó la pasada entera: ahora se reintenta y, si no hay manera, se devuelve None."""
+
+    def setUp(self):
+        self.env = mock.patch.dict(os.environ, {"TELEGRAM_TOKEN": "t"})
+        self.env.start()
+        self.pausa = mock.patch.object(V, "PAUSA_REINTENTO", 0)
+        self.pausa.start()
+
+    def tearDown(self):
+        self.pausa.stop()
+        self.env.stop()
+
+    class Resp:
+        def read(self):
+            return b'{"ok": true, "result": {"message_id": 77}}'
+
+    def test_un_corte_puntual_se_reintenta_y_el_mensaje_sale(self):
+        import urllib.error
+        corte = urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+        with mock.patch("urllib.request.urlopen", side_effect=[corte, self.Resp()]) as u, mock.patch("json.load", return_value={"result": {"message_id": 77}}):
+            self.assertEqual(V.telegram("-100", "hola"), 77)
+        self.assertEqual(u.call_count, 2)
+
+    def test_si_la_red_no_vuelve_devuelve_none_sin_romper(self):
+        with mock.patch("urllib.request.urlopen", side_effect=ConnectionResetError(104, "Connection reset by peer")) as u:
+            self.assertIsNone(V.telegram("-100", "hola"))
+        self.assertEqual(u.call_count, 4)
+
+    def test_un_error_http_definitivo_no_se_reintenta(self):
+        import io, urllib.error
+        err = urllib.error.HTTPError("u", 400, "Bad", {}, io.BytesIO(b'{"ok":false}'))
+        with mock.patch("urllib.request.urlopen", side_effect=err) as u:
+            self.assertIs(V.telegram("-100", "hola"), False)
+        self.assertEqual(u.call_count, 1)
+
+    def test_editar_con_la_red_caida_no_lanza(self):
+        with mock.patch("urllib.request.urlopen", side_effect=ConnectionResetError(104, "reset")):
+            self.assertIs(V.editar("-100", 5, "texto"), False)
+
+
 class Jobsora(unittest.TestCase):
     HTML = '''<article class="x" data-href="https://es.jobsora.com/oferta-111?source=1" data-target="_blank"><h2 class="c-job-item__title"><a href="#">Educador/A Físico Zambrana</a></h2>
     <div class="c-job-item__info-item">Macrosad</div><div class="c-job-item__info-item">Álava</div><p class="c-job-item__description u-text">Profesional en Educación Física para servicios de mayores</p></article>
